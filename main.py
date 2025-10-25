@@ -5,6 +5,7 @@ from datetime import datetime
 from time import sleep
 from typing import Any
 
+import requests
 from loguru import logger as log
 from rich.traceback import install
 from tqdm.asyncio import tarange
@@ -95,6 +96,25 @@ def asyncio_prog_bars() -> None:
     asyncio.run(main_async())
 
 
+def progress_bar_with_requests() -> None:
+    # url = "https://ash-speed.hetzner.com/100MB.bin"
+    url = "http://ipv4.download.thinkbroadband.com/10MB.zip"
+    response = requests.head(url)
+    total_size = int(response.headers.get("content-length", 0))
+    block_size = 1024
+
+    opts = prog_bar_opts()
+    opts.update({"unit": "iB", "unit_scale": True, "unit_divisor": 1024})
+
+    with (
+        requests.get(url, stream=True) as req,
+        tqdm(total=total_size, desc="Downloading", **opts) as prog,
+    ):
+        for data in req.iter_content(block_size):
+            prog.update(len(data))
+    tqdm.write("Download completed.")
+
+
 def main() -> None:
     log.info("Nested progress bars example:")
     nested_prog_bars()
@@ -104,6 +124,9 @@ def main() -> None:
 
     log.info("AsyncIO progress bars example with dynamic total:")
     asyncio_prog_bars()
+
+    log.info("Progress bar with requests example")
+    progress_bar_with_requests()
 
 
 if __name__ == "__main__":
