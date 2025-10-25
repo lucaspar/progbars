@@ -1,3 +1,5 @@
+import asyncio
+import platform
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from time import sleep
@@ -5,6 +7,8 @@ from typing import Any
 
 from loguru import logger as log
 from rich.traceback import install
+from tqdm.asyncio import tarange
+from tqdm.asyncio import tqdm as tqdm_async
 from tqdm.auto import tqdm, trange
 
 install(show_locals=True)
@@ -12,7 +16,10 @@ install(show_locals=True)
 
 def prog_bar_opts() -> dict[str, Any]:
     return {
-        "bar_format": "{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]",
+        # explicitly setting ascii on Windows to avoid issues with unicode characters:
+        # https://github.com/tqdm/tqdm/issues/454#issuecomment-335416815
+        "ascii": platform.system() == "Windows",
+        "bar_format": "{desc}: {percentage:3.0f}% {bar} {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]",
         "colour": "#22ff88",
         "ncols": 95,
     }
@@ -20,8 +27,8 @@ def prog_bar_opts() -> dict[str, Any]:
 
 def nested_prog_bars() -> None:
     opts = prog_bar_opts()
-    for _i in trange(4, desc="1st loop", **opts):
-        for _j in trange(5, desc="2nd loop", leave=False, **opts):
+    for _i in trange(3, desc="1st loop", **opts):
+        for _j in trange(4, desc="2nd loop", leave=False, **opts):
             for _k in trange(50, desc="3rd loop", leave=False, **opts):
                 sleep(0.01)
 
@@ -29,8 +36,9 @@ def nested_prog_bars() -> None:
 def progresser(n: int) -> None:
     interval = 0.3 / (n / 2 + 2)
     total = 50
-    text = f"#{n}, est. {interval * total:<04.2}s"
-    for idx in trange(total, desc=text, leave=False, **prog_bar_opts()):
+    text = f"Thread #{n}"
+    prog = trange(total, desc=text, leave=False, **prog_bar_opts())
+    for idx in prog:
         sleep(interval)
         if n == 4 and idx == total // 2:
             sleep(2)  # simulate a hiccup for one thread
@@ -46,12 +54,56 @@ def threaded_prog_bars() -> None:
     tqdm.write("All threads completed.")
 
 
+async def async_progresser(n: int) -> None:
+    interval = 0.3 / (n / 2 + 2)
+    total = 50
+    text = f"Async Task #{n}"
+    INCREASING_TASK_ID = 0
+    if n != INCREASING_TASK_ID:
+        with tarange(total, desc=text, leave=False, **prog_bar_opts()) as prog:
+            async for idx in prog:
+                await asyncio.sleep(interval)
+                if n == 4 and idx == total // 2:
+                    # according to tqdm's docs, break is not caught by async iterators,
+                    # so we need to use the context manager above for a proper cleanup.
+                    break
+    else:
+        # simulate a dynamic total change for task INCREASING_TASK_ID
+        with tqdm_async(total=total, desc=text, leave=False, **prog_bar_opts()) as prog:
+            while True:
+                await asyncio.sleep(interval)
+                prog.update(1)
+                if prog.n >= prog.total:
+                    break
+                # increase total dynamically every 10 steps
+                if prog.n % 10 == 0:
+                    prog.total += 4
+                    prog.refresh()
+    now = datetime.now().strftime("%H:%M:%S")
+    steps = prog.n if "prog" in locals() else 0
+    tqdm.write(f"Async Task #{n} completed at {now} after {steps} steps.")
+
+
+async def main_async() -> None:
+    task_numbers = list(range(5))
+    await asyncio.gather(*(async_progresser(n) for n in task_numbers))
+    await asyncio.sleep(0.5)  # allow last bar to clear
+    tqdm.write("All async tasks completed.")
+
+
+def asyncio_prog_bars() -> None:
+    asyncio.run(main_async())
+
+
 def main() -> None:
     log.info("Nested progress bars example:")
     nested_prog_bars()
 
     log.info("Threaded progress bars example:")
     threaded_prog_bars()
+
+    log.info("AsyncIO progress bars example with dynamic total:")
+    asyncio_prog_bars()
 
 
 if __name__ == "__main__":
