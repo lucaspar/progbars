@@ -15,6 +15,17 @@ from tqdm.auto import tqdm, trange
 install(show_locals=True)
 
 
+def setup_loguru() -> None:
+    _ = log.configure(
+        handlers=[
+            dict(  # pyright: ignore[reportArgumentType]
+                sink=lambda msg: tqdm.write(msg, end=""),  # pyright: ignore[reportUnknownArgumentType, reportUnknownLambdaType]
+                colorize=True,
+            )
+        ]
+    )
+
+
 def prog_bar_opts() -> dict[str, Any]:
     return {
         # explicitly setting ascii on Windows to avoid issues with unicode characters:
@@ -44,7 +55,7 @@ def progresser(n: int) -> None:
         if n == 4 and idx == total // 2:
             sleep(2)  # simulate a hiccup for one thread
     now = datetime.now().strftime("%H:%M:%S")
-    tqdm.write(f"Thread #{n} completed at {now}.")
+    log.info(f"Thread #{n} completed at {now}.")
 
 
 def threaded_prog_bars() -> None:
@@ -52,7 +63,7 @@ def threaded_prog_bars() -> None:
     with ThreadPoolExecutor() as p:
         p.map(progresser, thread_numbers)
     sleep(0.5)  # allow last bar to clear
-    tqdm.write("All threads completed.")
+    log.info("All threads completed.")
 
 
 async def async_progresser(n: int) -> None:
@@ -82,14 +93,14 @@ async def async_progresser(n: int) -> None:
                     prog.refresh()
     now = datetime.now().strftime("%H:%M:%S")
     steps = prog.n if "prog" in locals() else 0
-    tqdm.write(f"Async Task #{n} completed at {now} after {steps} steps.")
+    log.info(f"Async Task #{n} completed at {now} after {steps} steps.")
 
 
 async def main_async() -> None:
     task_numbers = list(range(5))
     await asyncio.gather(*(async_progresser(n) for n in task_numbers))
     await asyncio.sleep(0.5)  # allow last bar to clear
-    tqdm.write("All async tasks completed.")
+    log.info("All async tasks completed.")
 
 
 def asyncio_prog_bars() -> None:
@@ -112,10 +123,12 @@ def progress_bar_with_requests() -> None:
     ):
         for data in req.iter_content(block_size):
             prog.update(len(data))
-    tqdm.write("Download completed.")
+    log.info("Download completed.")
 
 
 def main() -> None:
+    setup_loguru()
+
     log.info("Nested progress bars example:")
     nested_prog_bars()
 
